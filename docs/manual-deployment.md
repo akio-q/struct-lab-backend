@@ -631,6 +631,20 @@ Live validation results:
 - Ambiguous results: **0**.
 - Successful registration responses: **0**.
 
+**P6-02.2c repository implementation (deployment and live validation pending).**
+After `trim()`, each field is checked for presence, UTF-16 length, unsupported
+Unicode characters, and meaningful visible content, in that order. See the
+[Unicode policy](frontend-integration.md#42-валідація) for the exact character
+rules. Validation fails before persistence with the existing `400` JSON
+response shape and one of these new `error` strings:
+
+- `fullName contains unsupported characters`
+- `fullName must contain visible characters`
+- `group contains unsupported characters`
+- `group must contain visible characters`
+
+The historical live results above predate these rules.
+
 Registration is **not idempotent**. The frontend must not blindly retry an ambiguous registration request after a timeout, `429`, `500`, or network failure; a retry can create a duplicate record.
 
 ### 9.5 Listing contract

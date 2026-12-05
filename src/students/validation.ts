@@ -18,6 +18,29 @@ export interface PaginationQuery {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// Keep these character checks equivalent to the frontend registration validator.
+const UNSUPPORTED_CHARACTER =
+  /[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}\p{Noncharacter_Code_Point}\u2800]/u;
+const UNSUPPORTED_FORMAT_CHARACTER = /(?![\u200C\u200D])\p{Cf}/u;
+const DEFAULT_IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
+const ALLOWED_DEFAULT_IGNORABLE =
+  /[\u034F\u17B4-\u17B5\u180B-\u180D\u180F\u200C-\u200D\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+const MEANINGFUL_CHARACTER =
+  /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cs}\p{Cf}\p{Cn}\p{M}\p{Zl}\p{Zp}]/u;
+
+function hasUnsupportedCharacters(value: string): boolean {
+  if (UNSUPPORTED_CHARACTER.test(value) || UNSUPPORTED_FORMAT_CHARACTER.test(value)) {
+    return true;
+  }
+
+  for (const character of value) {
+    if (DEFAULT_IGNORABLE.test(character) && !ALLOWED_DEFAULT_IGNORABLE.test(character)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Parses and validates the POST /students request body.
  * Whitespace around values is trimmed before length checks.
@@ -50,6 +73,12 @@ export const parseCreateStudentInput = (
       error: `fullName must be at most ${MAX_FULL_NAME_LENGTH} characters`,
     };
   }
+  if (hasUnsupportedCharacters(fullName)) {
+    return { ok: false, error: 'fullName contains unsupported characters' };
+  }
+  if (!MEANINGFUL_CHARACTER.test(fullName)) {
+    return { ok: false, error: 'fullName must contain visible characters' };
+  }
 
   const group = typeof parsed.group === 'string' ? parsed.group.trim() : '';
   if (group.length === 0) {
@@ -60,6 +89,12 @@ export const parseCreateStudentInput = (
       ok: false,
       error: `group must be at most ${MAX_GROUP_LENGTH} characters`,
     };
+  }
+  if (hasUnsupportedCharacters(group)) {
+    return { ok: false, error: 'group contains unsupported characters' };
+  }
+  if (!MEANINGFUL_CHARACTER.test(group)) {
+    return { ok: false, error: 'group must contain visible characters' };
   }
 
   return { ok: true, value: { fullName, group } };

@@ -274,6 +274,23 @@ Frontend може дублювати ці правила для зручност
 валідація є джерелом істини. Для `fullName` та `group` сервер вимірює
 `value.trim().length` (одиниці UTF-16), а для всього тіла запиту — байти.
 
+**P6-02.2c (реалізація в репозиторії).** Після `trim()` перевірки кожного
+поля йдуть у порядку: непорожність → довжина → непідтримувані символи →
+видимий вміст. Не підтримуються `Cc`, `Cs` (зокрема непарні сурогати), `Cf`
+(крім U+200C і U+200D), `Bidi_Control`, `Zl`, `Zp`, U+2800 та Unicode
+noncharacters (U+FDD0–U+FDEF і дві останні кодові точки кожної площини).
+`Default_Ignorable_Code_Point` також не підтримуються, крім U+034F,
+U+17B4–U+17B5, U+180B–U+180D, U+180F, U+200C–U+200D, U+FE00–U+FE0F та
+U+E0100–U+E01EF.
+
+Видимим вмістом вважається принаймні одна кодова точка поза `White_Space`,
+`Default_Ignorable_Code_Point`, `Cc`, `Cs`, `Cf`, `Cn`, `M` (всі підкатегорії,
+зокрема `Mc`), `Zl` і `Zp`. Пунктуація задовольняє цю перевірку. Допустимі
+комбінувальні знаки, joiners і селектори варіантів зберігаються разом із
+видимим вмістом. Додаткового перетворення після `trim()` немає. Версії
+Unicode в браузері й Node.js можуть відрізнятися; рішення приймає сервер.
+Для нових правил потрібні окреме розгортання та live-перевірка.
+
 ### 4.3. Успішна відповідь
 
 `201 Created`:
@@ -347,8 +364,12 @@ XSS в admin-інтерфейсі викладача.
 | JSON не є об'єктом | `Request body must be a JSON object` |
 | `fullName` не рядок / порожній після trim | `fullName must be a non-empty string` |
 | `fullName` довший за 200 символів | `fullName must be at most 200 characters` |
+| `fullName` містить непідтримувані символи (P6-02.2c) | `fullName contains unsupported characters` |
+| `fullName` не містить видимих символів (P6-02.2c) | `fullName must contain visible characters` |
 | `group` не рядок / порожній після trim | `group must be a non-empty string` |
 | `group` довший за 50 символів | `group must be at most 50 characters` |
+| `group` містить непідтримувані символи (P6-02.2c) | `group contains unsupported characters` |
+| `group` не містить видимих символів (P6-02.2c) | `group must contain visible characters` |
 
 `400` означає, що запис не створено; повторювати той самий запит без
 виправлення немає сенсу.
