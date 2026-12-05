@@ -111,9 +111,10 @@ CORS налаштований нативно на API Gateway HTTP API (`corsPre
 
 | Параметр | Значення |
 | --- | --- |
-| Дозволені origins | `http://localhost:3000` |
+| Дозволені origins | `http://localhost:3000`, `https://struct-lab-playground.vercel.app` |
 | Дозволені методи | `GET`, `POST` |
 | Дозволені headers | `content-type`, `authorization` |
+| `ExposeHeaders` | `retry-after` |
 | `AllowCredentials` | `false` |
 | `MaxAge` | `300` секунд |
 | Wildcards | заборонені |
@@ -131,9 +132,12 @@ Next.js локально працює на `http://localhost:3000`, тому dev
 cross-origin cookies не використовуються (`AllowCredentials: false`).
 
 Майбутній HTTPS-origin фронтенду додається точним рядком у
-`corsAllowedOrigins`, наприклад `https://struct-lab.example.com`. Після зміни
-потрібні нові локальні перевірки та окремо схвалений деплой; wildcard
-використовувати не можна.
+`corsAllowedOrigins`; deployed origin `https://struct-lab-playground.vercel.app`
+уже є в reference. Після зміни потрібні нові локальні перевірки та окремо
+схвалений деплой; wildcard використовувати не можна. `ExposeHeaders:
+['retry-after']` лише робить заголовок читабельним для браузера, якщо
+відповідь його містить; API Gateway не генерує `Retry-After` для власних
+throttling-відповідей.
 
 CORS не є автентифікацією, rate limiting, WAF або anti-spam захистом.
 `GET /admin/students` усе одно вимагає Cognito access token і групу `teachers`.
@@ -150,20 +154,27 @@ hatch (`CfnStage`), тому construct identity і CloudFormation logical ID
 
 | Параметр | Значення |
 | --- | --- |
-| Rate limit | `10` requests per second |
-| Burst limit | `20` |
+| Rate limit (stage default) | `10` requests per second |
+| Burst limit (stage default) | `20` |
+| `POST /students` rate limit | `5` requests per second |
+| `POST /students` burst limit | `10` |
 | Stage | `$default` |
 | `AutoDeploy` | `true` |
-| Route-specific overrides | немає |
+| Інші routes | stage default `10`/`20` |
 | Перевищення | `429 Too Many Requests` |
 
-Джерело істини — `DEV_ENVIRONMENT.throttling` у `lib/environments.ts`.
-`bin/app.ts` викликає `assertValidThrottling()` до синтезу: rate має бути
-positive finite number, burst — positive integer.
+Джерело істини — `DEV_ENVIRONMENT.throttling` і
+`DEV_ENVIRONMENT.registrationThrottling` у `lib/environments.ts`.
+`bin/app.ts` викликає `assertValidThrottling()` для обох до синтезу: rate має
+бути positive finite number, burst — positive integer.
 
-Це best-effort обмеження на рівні stage, а не per-IP або per-user quota. Усі
-клієнти поділяють один ліміт, тому один клієнт може вичерпати burst для інших.
-Throttling не є гарантованим hard limit, WAF або spending cap. Lambda reserved
+Route override застосовується лише до `POST /students`; `GET /health` і
+`GET /admin/students` не мають override і використовують stage default.
+
+Це best-effort обмеження на рівні stage/route, а не per-IP або per-user quota.
+Усі клієнти поділяють один ліміт, тому один клієнт може вичерпати burst для
+інших. Throttling не є гарантованим hard limit, WAF або spending cap, не
+гарантує Lambda concurrency і не запобігає всім зловживанням. Lambda reserved
 concurrency не налаштований. Повторний `POST /students` після `429` може
 створити дублікат, бо idempotency не реалізована.
 
@@ -190,7 +201,8 @@ Plan. AWS може змінити квоту; перед деплоєм її т�
 - Provisioned concurrency не налаштовується.
 - Quota increase не запитується.
 - Існуюча конфігурація Lambda не змінюється.
-- API Gateway throttling залишається `10 req/s`, burst `20`.
+- API Gateway stage default залишається `10 req/s`, burst `20`; `POST /students`
+  має route override `5 req/s`, burst `10`.
 - Акаунт залишається на AWS Free Plan.
 
 Reserved concurrency лише зменшує спільний unreserved pool і не створює
@@ -263,12 +275,14 @@ pnpm synth
 Очікуваний результат:
 
 - `cdk.out/StructLabBackendStack.template.json`;
-- `CorsConfiguration` у `AWS::ApiGatewayV2::Api` з origin
-  `http://localhost:3000`, методами `GET`/`POST`, headers
-  `content-type`/`authorization`, `AllowCredentials: false`, `MaxAge: 300`;
+- `CorsConfiguration` у `AWS::ApiGatewayV2::Api` з origins
+  `http://localhost:3000` і `https://struct-lab-playground.vercel.app`,
+  методами `GET`/`POST`, headers `content-type`/`authorization`,
+  `ExposeHeaders: ['retry-after']`, `AllowCredentials: false`, `MaxAge: 300`;
 - `AWS::ApiGatewayV2::Stage` (`$default`, `AutoDeploy: true`, незмінний logical
   ID) з `DefaultRouteSettings`: `ThrottlingRateLimit: 10`,
-  `ThrottlingBurstLimit: 20`;
+  `ThrottlingBurstLimit: 20`, і `RouteSettings` з єдиним override
+  `POST /students`: `ThrottlingRateLimit: 5`, `ThrottlingBurstLimit: 10`;
 - `AWS::DynamoDB::Table` `StudentsTableDAB56938` з
   `DeletionProtectionEnabled: true`, `OnDemandThroughput` 25/25,
   `BillingMode: PAY_PER_REQUEST`, незмінними key schema/encryption і

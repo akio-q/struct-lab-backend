@@ -25,10 +25,17 @@ describe('dev environment configuration', () => {
         Environment: 'dev',
         ManagedBy: 'AWS CDK',
       },
-      corsAllowedOrigins: ['http://localhost:3000'],
+      corsAllowedOrigins: [
+        'http://localhost:3000',
+        'https://struct-lab-playground.vercel.app',
+      ],
       throttling: {
         rateLimitPerSecond: 10,
         burstLimit: 20,
+      },
+      registrationThrottling: {
+        rateLimitPerSecond: 5,
+        burstLimit: 10,
       },
     });
   });
@@ -80,9 +87,10 @@ describe('dev environment configuration', () => {
 });
 
 describe('CORS origin validation', () => {
-  it('accepts the approved Next.js localhost origin', () => {
+  it('accepts the approved local and deployed frontend origins', () => {
     expect(DEV_ENVIRONMENT.corsAllowedOrigins).toEqual([
       'http://localhost:3000',
+      'https://struct-lab-playground.vercel.app',
     ]);
     expect(() =>
       assertValidCorsOrigins(DEV_ENVIRONMENT.corsAllowedOrigins),
@@ -184,6 +192,25 @@ describe('throttling validation', () => {
     expect(() =>
       assertValidThrottling(DEV_ENVIRONMENT.throttling),
     ).not.toThrow();
+  });
+
+  it('pins a stricter registration route limit and accepts it', () => {
+    expect(DEV_ENVIRONMENT.registrationThrottling).toEqual({
+      rateLimitPerSecond: 5,
+      burstLimit: 10,
+    });
+    expect(() =>
+      assertValidThrottling(DEV_ENVIRONMENT.registrationThrottling),
+    ).not.toThrow();
+  });
+
+  it('rejects an invalid registration route limit', () => {
+    expect(() =>
+      assertValidThrottling({ rateLimitPerSecond: 0, burstLimit: 10 }),
+    ).toThrow(/Throttling rate limit must be a positive finite number/);
+    expect(() =>
+      assertValidThrottling({ rateLimitPerSecond: 5, burstLimit: 0 }),
+    ).toThrow(/Throttling burst limit must be a positive integer/);
   });
 
   it('accepts a positive fractional rate with an integer burst', () => {

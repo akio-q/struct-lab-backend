@@ -309,6 +309,10 @@ export class StructLabStack extends Stack {
         allowOrigins: [...environment.corsAllowedOrigins],
         allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST],
         allowHeaders: ['content-type', 'authorization'],
+        // Exposing `Retry-After` lets browser JavaScript read the header when a
+        // response includes it. Emission is not guaranteed and live behavior is
+        // unverified; API Gateway omits it on its own throttling responses here.
+        exposeHeaders: ['retry-after'],
         allowCredentials: false,
         maxAge: Duration.seconds(300),
       },
@@ -338,6 +342,20 @@ export class StructLabStack extends Stack {
     cfnDefaultStage.defaultRouteSettings = {
       throttlingRateLimit: environment.throttling.rateLimitPerSecond,
       throttlingBurstLimit: environment.throttling.burstLimit,
+    };
+
+    // The public registration route gets a stricter, route-level limit while
+    // every other route keeps the stage default above. `routeSettings` is typed
+    // `any` in the generated L1, so its nested keys are rendered verbatim and
+    // must use CloudFormation property names (not CDK camelCase). Throttling is
+    // best-effort: it is not per-IP fairness, abuse prevention, a Lambda
+    // concurrency guarantee, or a hard spending cap.
+    cfnDefaultStage.routeSettings = {
+      'POST /students': {
+        ThrottlingRateLimit:
+          environment.registrationThrottling.rateLimitPerSecond,
+        ThrottlingBurstLimit: environment.registrationThrottling.burstLimit,
+      },
     };
 
     // Standard-resolution alarms only. They have no actions and are intended

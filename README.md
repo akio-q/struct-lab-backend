@@ -21,7 +21,7 @@
 | API ID | `tstq9li2el` |
 | Base URL | `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com` |
 | Stage | `$default` |
-| Throttling | rate 10 requests/second, burst 20 |
+| Throttling | CDK reference: stage rate 10 requests/second, burst 20; `POST /students` route override 5 requests/second, burst 10. Last recorded live manual configuration (P4-07.5, historical): 10/20 with no route overrides. Current live AWS state is unverified and requires separate approval before any change. |
 | DynamoDB table | `StructLabStudents-dev`; `studentId`; provisioned 10 RCU / 10 WCU; deletion protection enabled |
 | Cognito User Pool | `eu-north-1_5v0nXILuU` |
 | App Client | `structlab-dev-client` / `5abaa8u50uj7c4eii44goh2t2a`; no secret |
@@ -131,8 +131,15 @@ Live base URL: `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com`.
   `http://localhost:3000`, методи `GET`/`POST`, headers
   `content-type`/`authorization`, `AllowCredentials: false`, `MaxAge: 300`,
   без wildcard і без окремого `OPTIONS`-маршруту.
-- P4-02.3: best-effort throttling на існуючому `$default` stage — `10 req/s`,
-  burst `20`, `AutoDeploy: true`, без route-specific overrides.
+- P4-02.3 (**historical record**): best-effort throttling на існуючому
+  `$default` stage — `10 req/s`, burst `20`, `AutoDeploy: true`, без
+  route-specific overrides на той момент. Це історичний запис, а не поточна
+  live-конфігурація.
+- P6-02.1b (**CDK reference**): CORS allowlist додає
+  `https://struct-lab-playground.vercel.app` і `ExposeHeaders: ['retry-after']`;
+  для публічного `POST /students` додано route-specific override `5 req/s`,
+  burst `10` на тому самому `$default` stage. Stage default лишається `10`/`20`.
+  Live manual API не змінюється до окремо схваленого розгортання.
 - P4-02.4: документовано обмеження Lambda concurrency; reserved і provisioned
   concurrency, Lambda versions/aliases та quota increase свідомо не
   налаштовані, додано regression-тест.
@@ -182,8 +189,9 @@ Live base URL: `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com`.
 - Per-IP rate limiting, WAF і CAPTCHA для публічної реєстрації.
 - Lambda reserved і provisioned concurrency (свідоме рішення P4-02.4; див.
   розділ «Безпека»).
-- CORS для задеплоєного HTTPS-домену фронтенду (зараз дозволений лише
-  `http://localhost:3000`).
+- CORS для задеплоєного HTTPS-домену фронтенду: `https://struct-lab-playground.vercel.app`
+  тепер у CDK reference; фактичний live allowlist потребує окремо схваленої
+  перевірки.
 - Перевірки особи студента та захисту від дублікатів. Реєстрація не є
   idempotent.
 - Production hardening: MFA, бекапи, PITR, аудит.
@@ -246,9 +254,12 @@ OAuth/domain і throughput; ці відмінності описані в роз
 - **Application-level request hardening:** `POST /students` вимагає
   `Content-Type: application/json` і обмежує decoded body до 4096 байт.
   Це не edge-level захист і не захист від спаму.
-- **Throttling** налаштований на default stage: 10 req/s і burst 20. Це
-  best-effort, не per-IP quota. **CORS** дозволяє лише `http://localhost:3000`
-  для локального Next.js; preflight обробляє API Gateway.
+- **Throttling** налаштований на default stage: 10 req/s і burst 20. Публічний
+  `POST /students` має окремий route override 5 req/s і burst 10. Це
+  best-effort, не per-IP quota. **CORS** (CDK reference) дозволяє
+  `http://localhost:3000` і `https://struct-lab-playground.vercel.app` та
+  експонує `retry-after`; live allowlist потребує окремої перевірки. Preflight
+  обробляє API Gateway.
 
 ## Структура проєкту
 
@@ -1034,34 +1045,40 @@ DynamoDB.
   `677339799150` і region `eu-north-1`, відхиляє конфліктні `env`/`stackName`, а
   `bin/app.ts` перевіряє розв'язаний AWS target до синтезу. Це захист від
   випадкового деплою в інший акаунт або регіон, а не runtime-авторизація.
-- **CORS налаштований для локального Next.js.** API Gateway має native CORS:
-  точний origin `http://localhost:3000`, методи `GET` і `POST`, headers
-  `content-type` і `authorization`, `MaxAge` 300 секунд,
-  `AllowCredentials: false`. Wildcards, шляхи, query strings, fragments,
-  credentials і trailing slashes відхиляються до синтезу
+- **CORS налаштований для локального і задеплоєного фронтенду.** API Gateway має
+  native CORS: точні origin `http://localhost:3000` і
+  `https://struct-lab-playground.vercel.app`, методи `GET` і `POST`, headers
+  `content-type` і `authorization`, `ExposeHeaders: ['retry-after']`, `MaxAge`
+  300 секунд, `AllowCredentials: false`. Wildcards, шляхи, query strings,
+  fragments, credentials і trailing slashes відхиляються до синтезу
   (`assertValidCorsOrigins`); повідомлення про помилки не містять значення
   origin. Preflight `OPTIONS` обробляє API Gateway; окремого
-  маршруту або Lambda-заголовків немає.
+  маршруту або Lambda-заголовків немає. Експонування `Retry-After` лише
+  дозволяє браузеру прочитати заголовок, якщо відповідь його містить; воно не
+  змушує API Gateway його повертати.
 - **CORS — не авторизація.** Дозволений origin не дає прав на admin-маршрут:
   `GET /admin/students` усе одно вимагає Cognito access token. CORS також не є
   rate limiting, WAF або захистом від спаму.
-- **Майбутній домен фронтенду.** Перед запуском з іншого origin перевірте
-  фактичний CORS HTTP API. Якщо origin відсутній, потрібна окремо схвалена
-  зміна allowlist саме цього API. Редагування `corsAllowedOrigins` у CDK не
-  змінює вручну налаштований API; wildcard не використовується.
+- **Домен фронтенду в reference.** `https://struct-lab-playground.vercel.app`
+  додано до CDK reference. Перед запуском з іншого origin перевірте фактичний
+  CORS HTTP API. Якщо origin відсутній, потрібна окремо схвалена зміна allowlist
+  саме цього API. Редагування `corsAllowedOrigins` у CDK не змінює вручну
+  налаштований API; wildcard не використовується.
 - **CORS для gateway-помилок.** Відповіді `401`/`403`/`429` і
   gateway-generated `500` від Lambda throttling можуть не містити
   CORS-заголовків, якщо їх генерує API Gateway, а не інтеграція. Це не було
   незалежно перевірено для gateway-generated відповідей; перевірте перед
   frontend release.
 - **API Gateway throttling.** Default stage `$default` має
-  `DefaultRouteSettings` з rate **10 req/s** і burst **20**. Перевищення
-  очікувано повертає `429 Too Many Requests`, але live load behavior не
-  перевірявся. Це best-effort обмеження на рівні stage, а не per-IP або
-  per-user quota: один клієнт може вичерпати спільний burst. Воно не гарантує
-  hard limit і не є spending cap. Lambda reserved concurrency не налаштований.
-  Повторний `POST /students` після `429` може створити дублікат, бо idempotency
-  не реалізована.
+  `DefaultRouteSettings` з rate **10 req/s** і burst **20**. Публічний
+  `POST /students` має route-specific override **5 req/s**, burst **10**; інші
+  маршрути використовують stage default. Перевищення очікувано повертає
+  `429 Too Many Requests`, але live load behavior не перевірявся. Це
+  best-effort обмеження на рівні stage/route, а не per-IP або per-user quota:
+  один клієнт може вичерпати спільний burst. Воно не гарантує hard limit,
+  concurrency isolation і не є spending cap. Lambda reserved concurrency не
+  налаштований. Повторний `POST /students` після `429` може створити дублікат,
+  бо idempotency не реалізована.
 - **Lambda concurrency — спільний account pool.** Станом на P4-02.4
   `aws lambda get-account-settings` для `eu-north-1` (profile `structlab-dev`,
   AWS Free Plan) показує `ConcurrentExecutions: 10`,
@@ -1241,20 +1258,21 @@ API Gateway event.
 - `test/auth.test.ts` — malformed JWT context, ID token, точна група
   `teachers`, відсутність логування при відмові.
 - `test/environments.test.ts` — pinned dev account/region/stack/tags, CORS
-  allowlist і валідація origin (wildcard, path, query, fragment, credentials,
-  дублікати, HTTP поза localhost), відсутність credentials у повідомленнях,
-  throttling (10 req/s, burst 20) і відхилення невалідних rate/burst,
-  deployment guard для неправильного target.
+  allowlist (localhost і Vercel) і валідація origin (wildcard, path, query,
+  fragment, credentials, дублікати, HTTP поза localhost), відсутність
+  credentials у повідомленнях, stage throttling (10 req/s, burst 20),
+  registration throttling (5 req/s, burst 10) і відхилення невалідних
+  rate/burst, deployment guard для неправильного target.
 - `test/health.test.ts` — `GET /health`.
 - `test/struct-lab-stack.test.ts` — env, resource tags, захист від конфліктного
   target, DynamoDB, Cognito, три Lambda, IAM, три routes, JWT authorizer,
-  native CORS (`AllowOrigins`, `AllowMethods`, `AllowHeaders`, `MaxAge`,
-  `AllowCredentials`), throttle на існуючому default stage (rate 10, burst 20,
-  `$default`, `AutoDeploy`, незмінний logical ID), відсутність
-  route-specific overrides, Lambda reserved і provisioned concurrency
-  (versions/aliases), відсутність OAuth/Hosted UI у CDK reference,
-  `OPTIONS`-route та outputs. Live manual pool has OAuth enabled; the test covers
-  only the CDK reference.
+  native CORS (`AllowOrigins`, `AllowMethods`, `AllowHeaders`, `ExposeHeaders`,
+  `MaxAge`, `AllowCredentials`), throttle на існуючому default stage (rate 10,
+  burst 20, `$default`, `AutoDeploy`, незмінний logical ID), єдиний
+  route-specific override `POST /students` (5/10), Lambda reserved і
+  provisioned concurrency (versions/aliases), відсутність OAuth/Hosted UI у CDK
+  reference, `OPTIONS`-route та outputs. Live manual pool has OAuth enabled; the
+  test covers only the CDK reference.
 
 ## Середовище dev
 

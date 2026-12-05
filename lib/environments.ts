@@ -33,6 +33,15 @@ export interface StructLabEnvironment {
    * `assertValidThrottling` before synthesis.
    */
   readonly throttling: ThrottlingConfiguration;
+  /**
+   * Best-effort API Gateway route-level throttling that overrides the default
+   * route throttling settings for the public `POST /students` registration
+   * route (the two limits do not operate independently or cumulatively on the
+   * same route). This is not per-IP fairness, complete abuse prevention, a
+   * Lambda concurrency guarantee, or a hard spending cap. Validated by
+   * `assertValidThrottling` before synthesis.
+   */
+  readonly registrationThrottling: ThrottlingConfiguration;
 }
 
 export const DEV_ENVIRONMENT: StructLabEnvironment = {
@@ -46,10 +55,17 @@ export const DEV_ENVIRONMENT: StructLabEnvironment = {
     Environment: 'dev',
     ManagedBy: 'AWS CDK',
   },
-  corsAllowedOrigins: ['http://localhost:3000'],
+  corsAllowedOrigins: [
+    'http://localhost:3000',
+    'https://struct-lab-playground.vercel.app',
+  ],
   throttling: {
     rateLimitPerSecond: 10,
     burstLimit: 20,
+  },
+  registrationThrottling: {
+    rateLimitPerSecond: 5,
+    burstLimit: 10,
   },
 };
 
