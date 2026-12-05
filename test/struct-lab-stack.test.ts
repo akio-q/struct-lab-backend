@@ -164,6 +164,7 @@ interface HttpApiResource {
       AllowHeaders?: string[];
       AllowMethods?: string[];
       AllowOrigins?: string[];
+      ExposeHeaders?: string[];
       MaxAge?: number;
     };
   };
@@ -177,7 +178,13 @@ interface StageResource {
       ThrottlingBurstLimit?: number;
       ThrottlingRateLimit?: number;
     };
-    RouteSettings?: unknown;
+    RouteSettings?: Record<
+      string,
+      {
+        ThrottlingBurstLimit?: number;
+        ThrottlingRateLimit?: number;
+      }
+    >;
   };
 }
 
@@ -815,7 +822,7 @@ describe('StructLabStack', () => {
     expect(publicRouteKeys).toEqual(['GET /health', 'POST /students']);
   });
 
-  it('configures native CORS for the approved Next.js dev origin', () => {
+  it('configures native CORS for the approved frontend origins', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);
 
     const [, api] = getSingleResource<HttpApiResource>(
@@ -826,11 +833,18 @@ describe('StructLabStack', () => {
       AllowCredentials: false,
       AllowHeaders: ['content-type', 'authorization'],
       AllowMethods: ['GET', 'POST'],
-      AllowOrigins: ['http://localhost:3000'],
+      AllowOrigins: [
+        'http://localhost:3000',
+        'https://struct-lab-playground.vercel.app',
+      ],
+      ExposeHeaders: ['retry-after'],
       MaxAge: 300,
     });
     expect(api.Properties?.CorsConfiguration?.AllowOrigins).toEqual([
       ...DEV_ENVIRONMENT.corsAllowedOrigins,
+    ]);
+    expect(api.Properties?.CorsConfiguration?.ExposeHeaders).toEqual([
+      'retry-after',
     ]);
   });
 
@@ -840,7 +854,7 @@ describe('StructLabStack', () => {
     ).toEqual([]);
   });
 
-  it('applies throttling to the existing default stage', () => {
+  it('applies default throttling to the existing default stage', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Stage', 1);
 
     const [stageLogicalId, stage] = getSingleResource<StageResource>(
@@ -854,7 +868,29 @@ describe('StructLabStack', () => {
       ThrottlingBurstLimit: 20,
       ThrottlingRateLimit: 10,
     });
-    expect(stage.Properties?.RouteSettings).toBeUndefined();
+  });
+
+  it('applies exactly one registration route override on the existing stage', () => {
+    const [stageLogicalId, stage] = getSingleResource<StageResource>(
+      'AWS::ApiGatewayV2::Stage',
+    );
+
+    expect(stageLogicalId).toBe('HttpApiDefaultStage3EEB07D6');
+    expect(stage.Properties?.StageName).toBe('$default');
+    expect(stage.Properties?.AutoDeploy).toBe(true);
+    expect(stage.Properties?.DefaultRouteSettings).toEqual({
+      ThrottlingBurstLimit: 20,
+      ThrottlingRateLimit: 10,
+    });
+    expect(stage.Properties?.RouteSettings).toEqual({
+      'POST /students': {
+        ThrottlingBurstLimit: 10,
+        ThrottlingRateLimit: 5,
+      },
+    });
+    expect(Object.keys(stage.Properties?.RouteSettings ?? {})).toEqual([
+      'POST /students',
+    ]);
   });
 
   it('does not configure Lambda reserved concurrency', () => {

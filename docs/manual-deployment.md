@@ -430,6 +430,14 @@ Notes:
 
 Reused HTTP API `tstq9li2el` at `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com`. The `$default` stage has `AutoDeploy=true`; automatic deployment `4mpp9h` reached `DEPLOYED`. Default throttling is 10 requests/second, burst 20, with no route overrides. API-wide CORS permits only `http://localhost:3000`, methods `GET, POST`, headers `content-type, authorization`, credentials disabled, max age 300 seconds. Both settings also apply to the test route. Final live E2E verification (section 9) used this API; all nine functional scenarios passed.
 
+> **Historical note (not part of the P4-07.5 checkpoint).** The frontend P5-09
+> acceptance record contains operator evidence of a later deployed CORS change:
+> `https://struct-lab-playground.vercel.app` was added and `retry-after` was
+> exposed. The P6-02.1b CDK reference now aligns with that description. This note
+> does not independently verify current live AWS configuration, and the `POST
+> /students` route throttling override (`5`/`10`) added to the reference has not
+> been applied to the live API. Historical values above remain the P4-07.5 record.
+
 | Route | Route ID | Authorization | Integration ID | Lambda |
 | --- | --- | --- | --- | --- |
 | `GET /health` | `hf81nj3` | None | `l8x59n6` | `structlab-dev-health` |

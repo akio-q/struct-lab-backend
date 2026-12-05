@@ -23,11 +23,13 @@
 - Шляхи вказуються без завершального слеша: `/students`, `/admin/students`.
 - Для `POST /students` надсилайте `Content-Type: application/json` (інакше
   `415`). Тіло понад 4096 декодованих байтів відхиляється з `413`.
-- Cross-origin запити дозволені лише з `http://localhost:3000` (локальний
-  Next.js). Preflight обробляє API Gateway; див. розділ 7.
-- На `$default` налаштовано rate 10 запитів/с і burst 20. При перевищенні
-  очікується `429 Too Many Requests`; поведінку під навантаженням не тестували
-  (розділ 8).
+- Cross-origin запити дозволені з `http://localhost:3000` (локальний Next.js) і
+  `https://struct-lab-playground.vercel.app` (reference). Preflight обробляє
+  API Gateway; див. розділ 7.
+- На `$default` налаштовано stage default rate 10 запитів/с і burst 20, а
+  `POST /students` має окремий route override 5 запитів/с і burst 10. При
+  перевищенні очікується `429 Too Many Requests`; поведінку під навантаженням не
+  тестували (розділ 8).
 - Для admin-запитів передавайте access token у
   `Authorization: Bearer <access-token>`. Cross-origin cookies не
   використовуються.
@@ -631,9 +633,10 @@ CORS налаштований нативно на API Gateway HTTP API. Окре
 
 | Параметр | Значення |
 | --- | --- |
-| Дозволені origins | `http://localhost:3000` |
+| Дозволені origins | `http://localhost:3000`, `https://struct-lab-playground.vercel.app` |
 | Дозволені методи | `GET`, `POST` |
 | Дозволені headers | `content-type`, `authorization` |
+| `ExposeHeaders` | `retry-after` |
 | `AllowCredentials` | `false` |
 | `MaxAge` | `300` секунд |
 | Wildcards | заборонені |
@@ -641,6 +644,10 @@ CORS налаштований нативно на API Gateway HTTP API. Окре
 `Authorization: Bearer <access-token>` передається явно в заголовку. Cross-origin
 cookies не використовуються і не підтримуються, бо `AllowCredentials: false`.
 Origin перевіряється точно: схема, host і port мають збігатися.
+
+`ExposeHeaders: ['retry-after']` дозволяє браузерному JavaScript прочитати
+`Retry-After`, якщо відповідь його містить. Це не означає, що API Gateway
+завжди повертає цей заголовок, і не доводить його читабельність у live.
 
 ### 7.1. Локальна розробка Next.js
 
@@ -663,8 +670,9 @@ recheck the actual browser behavior before a frontend release.
 Перед запуском фронтенду з іншого origin перевірте фактичний CORS HTTP API
 `tstq9li2el`. Якщо нового origin немає, потрібна окремо схвалена зміна allowlist
 цього API: точний HTTPS-origin без шляху, trailing slash чи wildcard.
-`DEV_ENVIRONMENT.corsAllowedOrigins` у `lib/environments.ts` описує CDK;
-редагування файлу або `cdk synth` не змінює вручну налаштований API.
+`DEV_ENVIRONMENT.corsAllowedOrigins` у `lib/environments.ts` описує CDK
+reference і вже містить `https://struct-lab-playground.vercel.app`; редагування
+файлу або `cdk synth` не змінює вручну налаштований API.
 Callback URL Cognito і CORS allowlist API Gateway — різні налаштування.
 
 ### 7.3. Межі CORS
@@ -682,18 +690,25 @@ Callback URL Cognito і CORS allowlist API Gateway — різні налашту
 ## 8. Throttling
 
 API Gateway застосовує throttling до існуючого default stage `$default` через
-`DefaultRouteSettings`:
+`DefaultRouteSettings`, а до `POST /students` — через route-specific
+`RouteSettings`:
 
 | Параметр | Значення |
 | --- | --- |
-| Rate limit | 10 requests per second |
-| Burst limit | 20 |
+| Stage default rate limit | 10 requests per second |
+| Stage default burst limit | 20 |
+| `POST /students` rate limit | 5 requests per second |
+| `POST /students` burst limit | 10 |
 | Stage | `$default` |
 | Перевищення | `429 Too Many Requests` — expected; not load-tested live |
 
-Throttling — best-effort обмеження на рівні stage, а не per-IP або per-user
-quota. Усі клієнти поділяють один ліміт; один клієнт може вичерпати burst для
-інших. Це не гарантований hard limit, не WAF і не spending cap. Lambda reserved
+`GET /health` і `GET /admin/students` не мають route override і використовують
+stage default.
+
+Throttling — best-effort обмеження на рівні stage/route, а не per-IP або
+per-user quota. Усі клієнти поділяють один ліміт; один клієнт може вичерпати
+burst для інших. Це не гарантований hard limit, не WAF і не spending cap, не
+гарантує Lambda concurrency і не запобігає всім зловживанням. Lambda reserved
 concurrency не налаштований, тому throttling не обмежує кількість одночасних
 Lambda-викликів.
 
@@ -706,10 +721,10 @@ provisioned concurrency не налаштовані.
 
 Сплеск публічних `POST /students` може вичерпати спільний pool, і тоді
 `GET /health` та admin-запити тимчасово не виконуватимуться. API Gateway
-throttling (`10 req/s`, burst `20`) не гарантує concurrency isolation, per-IP
-fairness або hard spending cap. Якщо Lambda throttling спрацьовує, API Gateway
-може повернути gateway-generated `500`, а не `429`; така відповідь може бути без
-CORS-заголовків.
+throttling (stage `10 req/s`, burst `20`; `POST /students` `5`/`10`) не
+гарантує concurrency isolation, per-IP fairness або hard spending cap. Якщо
+Lambda throttling спрацьовує, API Gateway може повернути gateway-generated
+`500`, а не `429`; така відповідь може бути без CORS-заголовків.
 
 Обробка на фронтенді:
 
@@ -781,9 +796,9 @@ CORS-заголовків.
     retry `POST /students`.
 11. Перевірте, що Next.js працює на `http://localhost:3000` і preflight до
     `/students` та `/admin/students` проходить (CORS уже налаштований).
-12. Перед розгортанням frontend на іншому origin перевірте фактичну
-    CORS-конфігурацію і додайте точний HTTPS-origin окремо схваленим
-    розгортанням.
+12. Для deployed origin `https://struct-lab-playground.vercel.app` перевірте
+    фактичну CORS-конфігурацію live API; reference уже містить цей origin, але
+    будь-яка live-зміна потребує окремого схвалення.
 13. Реалізуйте loading, empty і error states; не показуйте сирі тексти API
     Gateway і не робіть автоматичний retry неоднозначного `POST`.
 14. Відображайте `fullName` і `group` лише як текст із output encoding; не
