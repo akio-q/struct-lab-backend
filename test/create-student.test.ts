@@ -143,6 +143,30 @@ describe('POST /students handler', () => {
   });
 
   it.each([
+    [
+      'invisible-only fullName',
+      { fullName: '\u200D', group: 'G1' },
+      'fullName must contain visible characters',
+    ],
+    [
+      'bidi-controlled group',
+      { fullName: 'Sample Student', group: 'G\u202E1' },
+      'group contains unsupported characters',
+    ],
+  ])('returns 400 without persisting %s', async (_label, fields, error) => {
+    const { repository, createStudent } = buildRepository();
+    const handler = buildCreateStudentHandler(repository);
+
+    const response = await handler(
+      createApiEvent({ body: JSON.stringify(fields) }),
+    );
+
+    expect(response.statusCode).toBe(400);
+    expect(JSON.parse(response.body ?? 'null')).toEqual({ error });
+    expect(createStudent).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['missing header', undefined],
     ['empty headers', {}],
     ['text/plain', { 'content-type': 'text/plain' }],

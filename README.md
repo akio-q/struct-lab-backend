@@ -891,6 +891,13 @@ Content-Type: application/json
 - зайві поля ігноруються;
 - клієнт не може задати `studentId` або `createdAt` — сервер генерує їх сам.
 
+У реалізації P6-02.2c в репозиторії після `trim()` кожне поле перевіряється
+на непорожність, довжину в одиницях UTF-16, непідтримувані символи Unicode
+та наявність видимого вмісту, саме в такому порядку. Прийняті значення
+зберігаються без змін після `trim()`. Деталі — у
+[правилах інтеграції](docs/frontend-integration.md#42-валідація).
+Нові перевірки потребують окремого розгортання й live-підтвердження.
+
 Точні повідомлення `400 Bad Request`:
 
 | Причина | `error` |
@@ -900,8 +907,12 @@ Content-Type: application/json
 | JSON не є об'єктом | `Request body must be a JSON object` |
 | Відсутній/порожній/не строковий `fullName` | `fullName must be a non-empty string` |
 | `fullName` задовгий | `fullName must be at most 200 characters` |
+| `fullName` містить непідтримувані символи (P6-02.2c) | `fullName contains unsupported characters` |
+| `fullName` не містить видимих символів (P6-02.2c) | `fullName must contain visible characters` |
 | Відсутній/порожній/не строковий `group` | `group must be a non-empty string` |
 | `group` задовгий | `group must be at most 50 characters` |
+| `group` містить непідтримувані символи (P6-02.2c) | `group contains unsupported characters` |
+| `group` не містить видимих символів (P6-02.2c) | `group must contain visible characters` |
 
 Точні повідомлення `413` і `415`:
 
