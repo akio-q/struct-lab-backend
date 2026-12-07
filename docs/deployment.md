@@ -1,6 +1,12 @@
 # Dev deployment: environment pinning and safeguards
 
-**Статус:** P4-01, P4-02 і P4-03 завершено; P4-03 змерджено в main через PR #4
+**Поточний доказовий стан:** [Phase 6 runbook](manual-deployment.md#phase-6-deployment-and-rollback)
+фіксує два успішні контрольовані оновлення вручну розгорнутого AWS `dev`:
+код `structlab-dev-create-student` і throttling `POST /students`. CDK залишається
+reference і не керує цими ресурсами. Перевірки публічного API пройшли **13/13**;
+фінальний production release не схвалено.
+
+**Історія P4:** P4-01, P4-02 і P4-03 завершено; P4-03 змерджено в main через PR #4
 (merge commit `8314271`). P4-04 Observability & Cost Control реалізовано й
 перевірено локально: три explicit CloudWatch Log Groups із 7-day retention і
 чотири standard alarms без automatic notifications.
@@ -132,12 +138,15 @@ Next.js локально працює на `http://localhost:3000`, тому dev
 cross-origin cookies не використовуються (`AllowCredentials: false`).
 
 Майбутній HTTPS-origin фронтенду додається точним рядком у
-`corsAllowedOrigins`; deployed origin `https://struct-lab-playground.vercel.app`
-уже є в reference. Після зміни потрібні нові локальні перевірки та окремо
-схвалений деплой; wildcard використовувати не можна. `ExposeHeaders:
-['retry-after']` лише робить заголовок читабельним для браузера, якщо
-відповідь його містить; API Gateway не генерує `Retry-After` для власних
-throttling-відповідей.
+`corsAllowedOrigins`; origin `https://struct-lab-playground.vercel.app`
+вже є в reference та був підтверджений на живому API в Phase 6. Зміна
+reference не змінює вручну налаштований API; зміни потребують нових перевірок
+та окремого схвалення. Wildcard використовувати не можна.
+`ExposeHeaders: ['retry-after']` дозволяє браузеру прочитати заголовок, якщо
+він присутній і відповідь проходить CORS. Заголовок потрібно враховувати
+**коли він присутній**. P6-03e.1 не спостерігав `Retry-After`; фактичне
+повернення заголовка, його читабельність у браузері та CORS на gateway
+`429`/`5xx` залишаються непідтвердженими.
 
 CORS не є автентифікацією, rate limiting, WAF або anti-spam захистом.
 `GET /admin/students` усе одно вимагає Cognito access token і групу `teachers`.
@@ -147,10 +156,12 @@ CORS не є автентифікацією, rate limiting, WAF або anti-spam
 
 ## 4. Throttling
 
-Throttling застосований до існуючого default stage `$default` через
-`DefaultRouteSettings`. Stage не перестворюється: використовується L1 escape
-hatch (`CfnStage`), тому construct identity і CloudFormation logical ID
-зберігаються.
+На існуючому `$default` P6-03d.2 зберіг `DefaultRouteSettings` і додав лише
+`RouteSettings` для `POST /students` через AWS CLI. У CDK reference ці
+налаштування описано через L1 escape hatch (`CfnStage`); Phase 6 не
+розгортав стек і не перестворював stage. Rollback потребує окремого схвалення;
+процедуру описано в
+[runbook](manual-deployment.md#narrow-rollback-procedures--separate-approval-required).
 
 | Параметр | Значення |
 | --- | --- |

@@ -2,14 +2,22 @@
 
 Бекенд навчального вебзастосунку **StructLab** — тренажера структур даних.
 
-**P4-07.7.5b — ручне розгортання в AWS завершено.** Публічна реєстрація та
+**Phase 6 — контрольоване розгортання та перевірка публічного API завершені.**
+P6-03d оновив лише код `structlab-dev-create-student` і додав throttling
+`POST /students` на існуючому `$default`. P6-03e.1 підтвердив **13/13** перевірок,
+зокрема чотири нові Unicode-відмови. Ручну функціональну перевірку фронтенду
+підтвердив оператор; приймання кваліфіковане. **Фінальний production release не
+схвалено.** Див. [Phase 6 acceptance](https://github.com/akio-q/struct-lab/blob/main/docs/p6-acceptance.md)
+і [runbook Phase 6](docs/manual-deployment.md#phase-6-deployment-and-rollback).
+
+**Історія P4-07.7.5b.** Публічна реєстрація та
 захищений список студентів доступні за базовим URL
 `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com`. Усі дев’ять
 функціональних сценаріїв на розгорнутому бекенді пройшли (**9/9 PASS**).
 
 Оператор відклав E2E-10 (**DEFERRED BY OPERATOR**): два синтетичні записи
 студентів та один тестовий користувач без групи `teachers` збережені для
-інтеграції фронтенду. Інтеграція — **PENDING**.
+інтеграції фронтенду. На тому етапі інтеграція ще не була виконана.
 
 ## Розгорнуте середовище dev
 
@@ -21,7 +29,7 @@
 | API ID | `tstq9li2el` |
 | Base URL | `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com` |
 | Stage | `$default` |
-| Throttling | CDK reference: stage rate 10 requests/second, burst 20; `POST /students` route override 5 requests/second, burst 10. Last recorded live manual configuration (P4-07.5, historical): 10/20 with no route overrides. Current live AWS state is unverified and requires separate approval before any change. |
+| Throttling | P6-03d.3 verified stage defaults `10/20` and the `POST /students` override `5/10`. No saturation test. |
 | DynamoDB table | `StructLabStudents-dev`; `studentId`; provisioned 10 RCU / 10 WCU; deletion protection enabled |
 | Cognito User Pool | `eu-north-1_5v0nXILuU` |
 | App Client | `structlab-dev-client` / `5abaa8u50uj7c4eii44goh2t2a`; no secret |
@@ -31,8 +39,9 @@
 | Deployment method | Manual AWS CLI deployment; no CloudFormation/CDK stack |
 
 Через обмеження AWS Free Plan на створення стека CloudFormation бекенд
-розгорнули вручну. За останнім аудитом (P4-07.6) план був `ACTIVE`; поточний
-баланс кредитів і витрати в P4-07.7.5b не перевіряли.
+розгорнули вручну. Стан Free Plan і бюджету за спостереженням P6-03d.3
+від 2026-12-07 зафіксований у [runbook](docs/manual-deployment.md#verified-changes-and-final-configuration).
+Це історичне спостереження, не гарантія майбутніх витрат.
 Див. [історію розгортання та результати перевірок](docs/manual-deployment.md)
 і [контракт для фронтенду](docs/frontend-integration.md).
 
@@ -40,13 +49,11 @@
 
 | Перевірка | Результат |
 | --- | --- |
-| E2E-01–E2E-09 | **9/9 PASS** |
+| E2E-01–E2E-09 (P4) | **9/9 PASS** — historical |
 | E2E-10 safe cleanup | **DEFERRED BY OPERATOR**; not executed |
-| Registration validation | 10/10 PASS |
-| Protected query validation | 8/8 PASS |
-| Combined validation cases | 18/18 PASS |
-| Original E2E checklist | 9 PASS, 1 DEFERRED |
-| Frontend integration | PENDING |
+| P4 registration and protected query validation | 10/10 and 8/8 PASS (18/18 total) — historical |
+| P6-03e.1 public API | **13/13 PASS**, including four deployed Unicode rejections |
+| P6-03e.3 frontend integration | **QUALIFIED** — operator-reported manual acceptance; exact current Vercel deployment unverified |
 | Deletion permissions and behavior | Unverified |
 | Throttling `429` / Lambda-throttling `500` load behavior | Not tested |
 
@@ -181,9 +188,9 @@ Live base URL: `https://tstq9li2el.execute-api.eu-north-1.amazonaws.com`.
 
 ## Чого ще немає
 
-- Frontend integration: **PENDING**. Реальний StructLab frontend ще не
-  інтегрований і не перевірений; Cognito Managed Login's default redirect page
-  не є frontend integration.
+- Остаточна deployed verification залишається неповною. Кваліфіковане
+  приймання фронтенду не підтверджує точну Vercel Production revision,
+  фактичний `Retry-After` або CORS на gateway `429`/`5xx`.
 - E2E-10 safe cleanup: **DEFERRED BY OPERATOR**. Deletion permissions і
   deletion behavior не перевірені.
 - Per-IP rate limiting, WAF і CAPTCHA для публічної реєстрації.
@@ -891,12 +898,12 @@ Content-Type: application/json
 - зайві поля ігноруються;
 - клієнт не може задати `studentId` або `createdAt` — сервер генерує їх сам.
 
-У реалізації P6-02.2c в репозиторії після `trim()` кожне поле перевіряється
+У правилах P6-02.2c після `trim()` кожне поле перевіряється
 на непорожність, довжину в одиницях UTF-16, непідтримувані символи Unicode
 та наявність видимого вмісту, саме в такому порядку. Прийняті значення
 зберігаються без змін після `trim()`. Деталі — у
 [правилах інтеграції](docs/frontend-integration.md#42-валідація).
-Нові перевірки потребують окремого розгортання й live-підтвердження.
+Правила розгорнуто в P6-03d.1; усі чотири нові `400` підтверджено в P6-03e.1.
 
 Точні повідомлення `400 Bad Request`:
 
@@ -1077,9 +1084,9 @@ DynamoDB.
   налаштований API; wildcard не використовується.
 - **CORS для gateway-помилок.** Відповіді `401`/`403`/`429` і
   gateway-generated `500` від Lambda throttling можуть не містити
-  CORS-заголовків, якщо їх генерує API Gateway, а не інтеграція. Це не було
-  незалежно перевірено для gateway-generated відповідей; перевірте перед
-  frontend release.
+  CORS-заголовків, якщо їх генерує API Gateway, а не інтеграція. P6-03e.1
+  підтвердив CORS на двох анонімних `401`; це не підтверджує CORS для
+  gateway `429` або `5xx`. `Retry-After` у цих перевірках не спостерігали.
 - **API Gateway throttling.** Default stage `$default` має
   `DefaultRouteSettings` з rate **10 req/s** і burst **20**. Публічний
   `POST /students` має route-specific override **5 req/s**, burst **10**; інші
@@ -1171,15 +1178,16 @@ DynamoDB.
   audience та строк дії, але не звертається до revocation list.
 - Коротший 15-хвилинний access token зменшує вікно, протягом якого такий token
   може залишатися дійсним.
-- Frontend authentication і token-refresh logic у цій backend-задачі не
-  змінювалися. Frontend integration **PENDING**; реальний frontend flow треба
-  перевірити окремо.
+- Frontend authentication і token-refresh logic у P4-03.4 не змінювалися.
+  У Phase 6 оператор підтвердив природне закінчення сесії та відновлення;
+  мережевий обмін refresh незалежно не зафіксовано.
 - Після завершення refresh token користувачу може знадобитися повторний sign-in.
 - Зменшення refresh token validity до 7 днів не гарантує заднім числом, що вже
   видані refresh tokens матимуть коротший строк; це стосується лише нових
   токенів, виданих після deployment нової конфігурації.
-- Live App Client configuration спостерігалася, але реальна refresh/revocation
-  behavior у Cognito і frontend не тестувалася.
+- У P4-03.4 спостерігалася live App Client configuration; перевірка
+  refresh/revocation не входила до того етапу. Remote revocation не входить
+  до затвердженого обсягу Phase 6.
 
 ### Account security та recovery (live vs CDK reference)
 
@@ -1347,14 +1355,12 @@ AWS-ключів. Stack має фіксовані `account`/`region`; без cre
 
 ## Наступні кроки
 
-1. **P4-08 — Final Review, Commit, Pull Request and Merge.** Потребує окремого
-   схвалення; у P4-07.7.5b commit, push і merge не виконувалися. Manual AWS
-   deployment уже завершено; функціональні live E2E — 9/9 PASS.
-2. **Frontend integration (PENDING).** Використовувати live base URL, email
-   sign-in, `UserPoolId` `eu-north-1_5v0nXILuU` і App Client
-   `5abaa8u50uj7c4eii44goh2t2a`. Після перевірки фактичної CORS-конфігурації
-   додати точний HTTPS-origin для deployed frontend окремо схваленим
-   розгортанням.
+1. **Phase 6 documentation closeout:** зміни документації готові до Git-приймання
+   оператором. P4 manual deployment і наступні зміни Phase 6 описані в
+   [runbook](docs/manual-deployment.md).
+2. **Final deployed verification:** точна Vercel Production revision і
+   обов'язкові live-докази A-05 залишаються відкритими. Дозволений HTTPS-origin
+   уже налаштовано; зміну CORS у Phase 6 не виконували.
 3. **E2E-10 safe cleanup (DEFERRED BY OPERATOR).** Виконувати лише після
    окремого схвалення і лише для явно затверджених synthetic resources; не
    видаляти table, User Pool, App Client або групу `teachers` під час routine
@@ -1362,9 +1368,9 @@ AWS-ключів. Stack має фіксовані `account`/`region`; без cre
 4. Додати per-IP rate limiting, WAF і CAPTCHA для публічної реєстрації.
 5. Реалізувати перевірку особи студента та захист від дублікатів; registration
    не є idempotent.
-6. Провести контрольовану перевірку throttling `429`, gateway-generated `500`
-   від Lambda throttling і CORS-заголовків цих відповідей — лише з окремим
-   схваленням.
+6. За окремим схваленням зібрати докази для природно отриманих gateway `429`/`5xx`
+   і `Retry-After`, якщо заголовок присутній. Не створювати помилки навмисно
+   й не проводити load test для цього closeout.
 7. Посилити production-конфігурацію: MFA, PITR, бекапи, моніторинг та аудит.
    Live Cognito values відрізняються від CDK reference; будь-яка зміна потребує
    окремого схвалення.
