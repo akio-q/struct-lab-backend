@@ -1,6 +1,14 @@
 # Frontend Integration Contract
 
-**P4-07.7.5b.** Бекенд розгорнуто вручну; інтеграція фронтенду — **PENDING**.
+**Phase 6.** Верифіковано ручне розгортання правил Unicode в
+`structlab-dev-create-student` і registration throttling **5/10**. P6-03e.1
+пройшов **13/13** перевірок публічного API, а ручні функціональні перевірки
+фронтенду мають кваліфіковане приймання за повідомленням оператора.
+Див. [Phase 6 acceptance](https://github.com/akio-q/struct-lab/blob/main/docs/p6-acceptance.md)
+і [runbook](manual-deployment.md#phase-6-deployment-and-rollback).
+Фінальний production release не схвалено.
+
+**Історія P4-07.7.5b.** На цьому етапі інтеграція фронтенду ще не була перевірена.
 На розгорнутому бекенді E2E-01–E2E-09 дали **9/9 PASS**, зокрема перевірено
 8/8 некоректних запитів до списку та 10/10 некоректних реєстрацій (разом
 18/18). E2E-10 — **DEFERRED BY OPERATOR**. Це результати попередніх перевірок,
@@ -24,7 +32,7 @@
 - Для `POST /students` надсилайте `Content-Type: application/json` (інакше
   `415`). Тіло понад 4096 декодованих байтів відхиляється з `413`.
 - Cross-origin запити дозволені з `http://localhost:3000` (локальний Next.js) і
-  `https://struct-lab-playground.vercel.app` (reference). Preflight обробляє
+  `https://struct-lab-playground.vercel.app` (підтверджено в Phase 6). Preflight обробляє
   API Gateway; див. розділ 7.
 - На `$default` налаштовано stage default rate 10 запитів/с і burst 20, а
   `POST /students` має окремий route override 5 запитів/с і burst 10. При
@@ -274,7 +282,7 @@ Frontend може дублювати ці правила для зручност
 валідація є джерелом істини. Для `fullName` та `group` сервер вимірює
 `value.trim().length` (одиниці UTF-16), а для всього тіла запиту — байти.
 
-**P6-02.2c (реалізація в репозиторії).** Після `trim()` перевірки кожного
+**P6-02.2c (розгорнуто в P6-03d.1).** Після `trim()` перевірки кожного
 поля йдуть у порядку: непорожність → довжина → непідтримувані символи →
 видимий вміст. Не підтримуються `Cc`, `Cs` (зокрема непарні сурогати), `Cf`
 (крім U+200C і U+200D), `Bidi_Control`, `Zl`, `Zp`, U+2800 та Unicode
@@ -289,7 +297,7 @@ U+E0100–U+E01EF.
 комбінувальні знаки, joiners і селектори варіантів зберігаються разом із
 видимим вмістом. Додаткового перетворення після `trim()` немає. Версії
 Unicode в браузері й Node.js можуть відрізнятися; рішення приймає сервер.
-Для нових правил потрібні окреме розгортання та live-перевірка.
+У P6-03e.1 підтверджено всі чотири нові Unicode-відмови `400`.
 
 ### 4.3. Успішна відповідь
 
@@ -667,8 +675,10 @@ cookies не використовуються і не підтримуються
 Origin перевіряється точно: схема, host і port мають збігатися.
 
 `ExposeHeaders: ['retry-after']` дозволяє браузерному JavaScript прочитати
-`Retry-After`, якщо відповідь його містить. Це не означає, що API Gateway
-завжди повертає цей заголовок, і не доводить його читабельність у live.
+`Retry-After`, якщо відповідь його містить і проходить CORS. Контракт вимагає
+враховувати заголовок **коли він присутній**. У P6-03e.1 `Retry-After` не
+спостерігали; фактичне повернення заголовка, його читабельність у браузері
+та CORS на gateway `429`/`5xx` залишаються непідтвердженими.
 
 ### 7.1. Локальна розробка Next.js
 
@@ -679,8 +689,9 @@ Origin перевіряється точно: схема, host і port мают�
 `Authorization` викликають браузерний preflight. Браузер робить його
 автоматично; не надсилайте `OPTIONS` вручну і не додавайте CORS-заголовки в
 Next.js. Успішний preflight — це 2xx із потрібними `access-control-*`
-заголовками. Initial live smoke tests observed `204` for the allowed preflight;
-recheck the actual browser behavior before a frontend release.
+заголовками. У P6-03e.1 чотири дозволені preflight-запити повернули `204`,
+а заборонений origin не отримав allow-origin. Це raw HTTP evidence;
+браузерну поведінку ці перевірки не встановлюють.
 
 Якщо порт 3000 зайнятий і Next.js обрав інший, це вже інший origin. Для роботи
 з наявною конфігурацією звільніть порт 3000 і відкрийте саме
@@ -770,7 +781,7 @@ Lambda throttling спрацьовує, API Gateway може повернути 
 - Не використовувати ID token для `/admin/students`.
 - Не використовувати username-only login: live sign-in identifier — **email**.
 - Не вважати Cognito Managed Login's default redirect page сторінкою StructLab
-  frontend; frontend integration залишається pending.
+  frontend; це не доказ інтеграції застосунку.
 - Не передавати access token у query string або логах.
 - Не надсилати JSON із `Content-Type: text/plain`; для `POST /students`
   обов'язковий `application/json`.

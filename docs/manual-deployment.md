@@ -1,5 +1,70 @@
 # Manual AWS Deployment Runbook and Team Handoff
 
+## Phase 6 deployment and rollback
+
+**2026-12-07 · Controlled AWS deployment — SUCCESSFUL. Public API functional acceptance — PASS. Final Production Release — NOT AUTHORIZED.** The [cross-repository Phase 6 acceptance record](https://github.com/akio-q/struct-lab/blob/main/docs/p6-acceptance.md) distinguishes automated evidence, operator-reported manual results and outstanding release requirements. The P4 checkpoint below is historical.
+
+### Verified changes and final configuration
+
+P6-03d recorded exactly two successful, separately authorized AWS mutations in the existing manually managed `dev` environment:
+
+1. **R-11, code only:** `structlab-dev-create-student` was updated on `$LATEST` from the verified P6-03b ZIP built at `4260e6d5e4b2749344a83aac0a5f6aa0eaf76ccf`. Settled revision `38584b4b-586f-4b5c-b572-1743a4c21fa8` was **Active / Successful**. The existing `nodejs22.x` configuration, authorization, invocation policy and API binding were preserved. Health and list-students code did not change.
+2. **R-02, registration throttling only:** API `tstq9li2el`, stage `$default`, gained the `POST /students` override of **5 requests/sec, burst 10**. The prior map was empty. Default **10/20**, automatic deployment, and deployment `fzt1oe` (`DEPLOYED`) were preserved, as were routes, integrations and authorization. The existing CORS already matched the reference; no CORS mutation was required. Throttling is best-effort, not a per-IP guarantee, concurrency isolation or a hard spending cap. No live load or saturation test was performed.
+
+| Artifact | Bytes | SHA-256 (hex) | AWS `CodeSha256` (base64) |
+| --- | ---: | --- | --- |
+| P6-03b create-student candidate | 160,378 | `2886d47d6555abb9fc72078197e5b348a0142a55a39447b7ed53ebe2665a1ef6` | `KIbUfWVVq7n8cgeBl+WzSKAUKlWjlEe37VPr4mZaHvY=` |
+| P6-03c actual pre-update live create-student ZIP | 160,079 | `d4f44cd67559fe50982f952800e378cc20e771c3d1bb1c7f1aca751c95c7e62c` | `1PRM1nVZ/lCYL5UoAON4zCDnccPRuxx/Gsp1HJXH5iw=` |
+
+P6-03d.3 found no unexplained material drift in adjacent Lambda, DynamoDB, Cognito or IAM configuration. On **2026-12-07**, AWS reported the Free Plan active, with **USD 159.999808** remaining credits and **USD 0.00** actual spend on the **USD 1.00/month** budget. These are retained observations, not a fresh current cloud check or a guarantee of future cost.
+
+P6-03e.1 passed **13/13** sequential public API checks, including the four exact Unicode validation errors on the deployed Node 22 function. See [registration validation](#94-registration-contract-and-live-validation) and the [Phase 6 acceptance record](https://github.com/akio-q/struct-lab/blob/main/docs/p6-acceptance.md#live-functional-acceptance) for the response and manual evidence limits. Browser-enforced CORS, actual deployed `Retry-After` emission/readability, and gateway `429`/`5xx` CORS were not established by the public API checks.
+
+### Narrow rollback procedures — separate approval required
+
+Neither rollback was executed. Reverify caller identity (`structlab-dev`, `eu-north-1`, account `677339799150`) and reread the affected resource against the approved deployment before either operation. Stop on unexpected code, configuration, authorization, or stage drift. Do not use the historical P4 API rollback for either of these changes. Neither rollback can reverse a successful database write.
+
+**R-11 Lambda code rollback.** Confirm the current `$LATEST` revision and approved deployed hash, and rehash the actual live rollback ZIP against both fingerprints above. Do not substitute a local rebuild. Set the placeholder to the verified ZIP and use the freshly read current revision as the guarded value:
+
+```powershell
+$rollbackZip = '<path-to-verified-live-rollback-zip>'
+$verifiedCurrentRevision = '<freshly-verified-current-revision>'
+
+aws lambda update-function-code `
+  --function-name structlab-dev-create-student `
+  --zip-file "fileb://$rollbackZip" `
+  --revision-id $verifiedCurrentRevision `
+  --profile structlab-dev `
+  --region eu-north-1 `
+  --query '{FunctionName:FunctionName,CodeSha256:CodeSha256,RevisionId:RevisionId,LastUpdateStatus:LastUpdateStatus}'
+```
+
+On an ambiguous or failed write, stop and reconcile read-only. After a successful update response, wait for the function update:
+
+```powershell
+aws lambda wait function-updated-v2 `
+  --function-name structlab-dev-create-student `
+  --profile structlab-dev `
+  --region eu-north-1
+```
+
+Independently reread `$LATEST`: require **Active / Successful**, restored `CodeSha256` `1PRM1nVZ/lCYL5UoAON4zCDnccPRuxx/Gsp1HJXH5iw=` and size **160,079**, and unchanged runtime, configuration, invoke permissions and API binding. The revision ID and last-modified timestamp will change.
+
+**R-02 route override rollback.** Confirm `POST /students` still has the approved `5/10` override and compare the complete stage snapshot immediately before writing; API Gateway has no stage revision guard. Remove only those route settings:
+
+```powershell
+aws apigatewayv2 delete-route-settings `
+  --api-id tstq9li2el `
+  --stage-name '$default' `
+  --route-key 'POST /students' `
+  --profile structlab-dev `
+  --region eu-north-1
+```
+
+Reread the stage and verify that the prior route-settings map is again `{}`, default `10/20` and automatic deployment are unchanged, and CORS, routes, integrations, and authorization are preserved. Do not delete or recreate the stage or routes. Omitting an entry from an update is not the rollback procedure.
+
+## Historical P4 checkpoint
+
 - **Checkpoint:** P4-07.7.5b — COMPLETE
 - **Last updated:** 2026-11-27
 - **Repository:** <https://github.com/akio-q/struct-lab-backend>
@@ -38,7 +103,7 @@ The P4-07 phase required real AWS resources without using CloudFormation, CDK de
 
 AWS Free Plan restrictions on CloudFormation stack creation led to the manual deployment. The team reused the existing HTTP API and Cognito configuration, created the backend table, roles and functions, and connected the routes. No CloudFormation stack owns these resources.
 
-The existing CDK code remains the reference design. It was not modified and is not the deployed state:
+The existing CDK code remains the reference design. It was not modified during the P4 manual deployment and does not manage the deployed resources:
 
 - `lib/struct-lab-stack.ts` — intended Lambda, API Gateway, Cognito, DynamoDB, logging, and alarm configuration;
 - `lib/environments.ts` — pinned dev account and region;
@@ -433,10 +498,10 @@ Reused HTTP API `tstq9li2el` at `https://tstq9li2el.execute-api.eu-north-1.amazo
 > **Historical note (not part of the P4-07.5 checkpoint).** The frontend P5-09
 > acceptance record contains operator evidence of a later deployed CORS change:
 > `https://struct-lab-playground.vercel.app` was added and `retry-after` was
-> exposed. The P6-02.1b CDK reference now aligns with that description. This note
-> does not independently verify current live AWS configuration, and the `POST
-> /students` route throttling override (`5`/`10`) added to the reference has not
-> been applied to the live API. Historical values above remain the P4-07.5 record.
+> exposed. The P6-02.1b CDK reference aligns with that description. P6-03d later
+> verified those CORS settings and applied the `POST /students` override
+> (`5`/`10`). See the [Phase 6 deployment record](#phase-6-deployment-and-rollback);
+> the values above remain the historical P4-07.5 record.
 
 | Route | Route ID | Authorization | Integration ID | Lambda |
 | --- | --- | --- | --- | --- |
@@ -473,7 +538,9 @@ After the hotfix, **11/11 HTTP scenarios passed in 12 requests**, all with curl 
 
 These 11/11 results are the historical P4-07.6 smoke baseline. They are superseded by section 9 for functional coverage.
 
-### 7.5 API rollback — separate approval required
+### 7.5 Historical P4 API rollback — separate approval required
+
+This procedure reverses the original P4 route and integration setup. It is inappropriate for the two narrow Phase 6 changes; use the [Phase 6 rollback procedures](#narrow-rollback-procedures--separate-approval-required) for those changes.
 
 Retain the rollback snapshots. Before acting, verify the account, region, API, IDs, current targets and policy statements against section 7.3; stop on drift or failure.
 
@@ -631,7 +698,7 @@ Live validation results:
 - Ambiguous results: **0**.
 - Successful registration responses: **0**.
 
-**P6-02.2c repository implementation (deployment and live validation pending).**
+**P6-02.2c Unicode validation, deployed in P6-03d.1.**
 After `trim()`, each field is checked for presence, UTF-16 length, unsupported
 Unicode characters, and meaningful visible content, in that order. See the
 [Unicode policy](frontend-integration.md#42-валідація) for the exact character
@@ -643,7 +710,7 @@ response shape and one of these new `error` strings:
 - `group contains unsupported characters`
 - `group must contain visible characters`
 
-The historical live results above predate these rules.
+The historical P4 live results above predate these rules. P6-03e.1 later observed all four exact `400` responses on the deployed Node 22 handler; no live database inspection was used to establish rejection before persistence.
 
 Registration is **not idempotent**. The frontend must not blindly retry an ambiguous registration request after a timeout, `429`, `500`, or network failure; a retry can create a duplicate record.
 
@@ -732,10 +799,10 @@ Future cleanup requires separate explicit approval and must remove only explicit
 ### 11.1 Limitations
 
 - Safe cleanup (E2E-10) is deferred; deletion permissions and behavior remain unverified.
-- Frontend integration is pending. The earlier read-only inspection found no Cognito SDK, Amplify, SRP, Hosted UI, OAuth authorization-code, access-token, or ID-token implementation in the local frontend repository. Re-verify before integration.
+- At P4-07.7.5b, frontend integration was pending. The [Phase 6 acceptance record](https://github.com/akio-q/struct-lab/blob/main/docs/p6-acceptance.md) records the later public API checks and qualified operator-reported frontend acceptance. Exact current Vercel Production provenance remains unverified.
 - Cognito Managed Login's existing default redirect page is not the StructLab frontend. A successful Managed Login screenshot proves Cognito authentication only.
-- Runtime throttling (`429`) and Lambda-throttling `500` behavior were not load-tested; a controlled dev-only test requires separate approval.
-- CORS headers on gateway-generated `401`, `403`, `429`, and `500` responses were not independently verified.
+- Runtime throttling (`429`) and Lambda-throttling `500` behavior were not load-tested. Phase 6 proposes no forced error or saturation test.
+- P6-03e.1 observed CORS for the two anonymous `401` responses. True gateway-generated `429` and `5xx` CORS, actual `Retry-After` emission and browser readability remain unverified; the `401` results do not establish other gateway error paths.
 - The manually deployed Lambda execution roles have no CloudWatch Logs permissions; function logs are unavailable. The three log groups and four alarms in the CDK design were not deployed.
 - The manual DynamoDB table uses provisioned capacity (`10` RCU / `10` WCU), while the CDK reference uses on-demand throughput (`25`/`25`).
 - The manual Cognito configuration differs from the CDK reference in password policy, password history, temporary password validity, account recovery, OAuth/domain, and the extra `ALLOW_USER_AUTH` flow.
@@ -743,8 +810,8 @@ Future cleanup requires separate explicit approval and must remove only explicit
 - PITR, AWS Backup, DynamoDB TTL, and automated retention are not configured. The retention policy remains manual.
 - Dev is not approved for real personal data; use synthetic data only. Any new live registration or data operation requires separate approval.
 - Public registration can be abused by non-browser clients. CORS is not authorization, and best-effort throttling is not a spending cap.
-- The AWS Free Plan was last audited as `ACTIVE`; current billing, credits, and Free Plan status were not re-verified. Do not claim zero cost or unchanged credits.
-- `docs/deployment.md`, `docs/phase-2-plan.md`, and `docs/phase-3-plan.md` still describe the pre-deployment state. They were outside the approved edit set for P4-07.7.5b and need a separate documentation update.
+- The [Phase 6 deployment record](#phase-6-deployment-and-rollback) gives the dated Free Plan and budget observations. Do not infer zero future cost or unchanged credits.
+- The phase-2 and phase-3 plans preserve their historical pre-deployment scope. The [deployment guide](deployment.md) distinguishes the CDK reference from the manually deployed environment.
 
 ### 11.2 Cleanup candidates — separate approval required
 
